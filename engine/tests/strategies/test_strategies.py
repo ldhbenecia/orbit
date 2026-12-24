@@ -112,6 +112,9 @@ def test_미래_봉을_바꿔도_과거_거래는_그대로(spec: str) -> None:
         "mom",
         "mom-0",
         "mom-x",
+        "tl",
+        "tl-0",
+        "tl-x",
     ],
 )
 def test_잘못된_전략_이름은_거부(spec: str) -> None:
@@ -123,6 +126,7 @@ def test_전략_이름에서_파라미터를_읽음() -> None:
     assert build_strategy("ma-120")[1] == {"window": "120"}
     assert build_strategy("vb-0.5")[1] == {"k": "0.5"}
     assert build_strategy("mom-252")[1] == {"lookback": "252"}
+    assert build_strategy("tl-5")[1] == {"pivot": "5"}
     assert build_strategy("hold")[1] == {}
 
 
