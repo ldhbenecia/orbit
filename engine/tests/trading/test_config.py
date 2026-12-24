@@ -50,6 +50,7 @@ def test_실거래_모드라고_써도_dry_run_으로(tmp_path: Path) -> None:
 def test_허용_밖_종목_돌파형_규칙_비중_초과는_거부(tmp_path: Path) -> None:
     assert load_config(_write(tmp_path, VALID.replace("KRW-ETH", "KRW-XRP"))) is None
     assert load_config(_write(tmp_path, VALID.replace("ma-60", "vb-0.5"))) is None
+    assert load_config(_write(tmp_path, VALID.replace("ma-60", "tl-5"))) is None
     assert load_config(_write(tmp_path, VALID.replace("weight: 0.4", "weight: 0.5"))) is None
     assert (
         load_config(_write(tmp_path, VALID.replace("budget_krw: 500000", "budget_krw: -1"))) is None

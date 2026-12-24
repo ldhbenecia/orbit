@@ -272,13 +272,14 @@ function OutOfSample({ specs, get, holdSecond, group }: { specs: string[]; get: 
   );
 }
 
-const FAMILY_NAME: Record<string, string> = { ma: "이동평균", mom: "모멘텀", vb: "변동성 돌파" };
+const FAMILY_NAME: Record<string, string> = { ma: "이동평균", mom: "모멘텀", vb: "변동성 돌파", tl: "추세선 돌파" };
 
-// 고른 값의 짧은 이름 — 이동평균은 기간, 모멘텀은 개월, 돌파는 k
+// 고른 값의 짧은 이름 — 이동평균은 기간, 모멘텀은 개월, 변동성 돌파는 k, 추세선 돌파는 피벗 폭
 const pickLabel = (spec: string, group: MarketInfo["group"]) => {
   const [name, arg] = spec.split("-");
   if (name === "ma") return `${arg}${group === "stock" ? "거래일" : "일"}`;
   if (name === "mom") return `${months(Number(arg), group)}개월`;
+  if (name === "tl") return `피벗 ${arg}일`;
   return `k ${arg}`;
 };
 

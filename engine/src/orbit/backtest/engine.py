@@ -6,7 +6,7 @@ from typing import Literal
 
 from orbit.marketdata.candle import Candle
 from orbit.marketdata.upbit_rules import FEE_RATE_KRW, MIN_ORDER_KRW, round_to_tick
-from orbit.strategies.base import Strategy
+from orbit.strategies.base import Decision, Exit, Strategy
 
 QTY_STEP = Decimal("1e-8")  # 코인 수량 최소 단위
 
@@ -93,7 +93,9 @@ def run_backtest(
             cash += deposit
             invested += deposit
 
-        orders = [(today.open, decision.target_weight, decision.reason)]
+        orders = []
+        if _trades_at_open(decision, today.open):
+            orders.append((today.open, decision.target_weight, decision.reason))
         entry = decision.entry
         if entry is not None:
             trigger = today.open + entry.breakout
@@ -105,12 +107,16 @@ def run_backtest(
             if trade is None:
                 continue
             result.trades.append(trade)
-            if trade.side == "buy":
-                cash -= trade.qty * trade.price + trade.fee
-                qty += trade.qty
-            else:
-                cash += trade.qty * trade.price - trade.fee
-                qty -= trade.qty
+            cash, qty = _settle(cash, qty, trade)
+
+        # 시가·장중 매수가 끝난 뒤의 보유분에 걸음 — 산 날에도 손절됨
+        hit = _first_exit(decision.exits, today)
+        if hit is not None:
+            price, exit_ = hit
+            trade = _sell(today.start, price, qty * exit_.fraction, exit_.reason, config)
+            if trade is not None:
+                result.trades.append(trade)
+                cash, qty = _settle(cash, qty, trade)
 
         equity = cash + qty * today.close
         result.records.append(
@@ -125,6 +131,31 @@ def run_backtest(
             )
         )
     return result
+
+
+def _trades_at_open(decision: Decision, price: Decimal) -> bool:
+    if decision.keep:
+        return False
+    if decision.open_range is None:
+        return True
+    low, high = decision.open_range
+    return low < price <= high
+
+
+def _first_exit(exits: Sequence[Exit], today: Candle) -> tuple[Decimal, Exit] | None:
+    for exit_ in exits:
+        if exit_.kind == "stop" and today.low <= exit_.price:
+            return min(today.open, exit_.price), exit_
+        if exit_.kind == "limit" and today.high >= exit_.price:
+            return max(today.open, exit_.price), exit_
+    return None
+
+
+def _settle(cash: Decimal, qty: Decimal, trade: Trade) -> tuple[Decimal, Decimal]:
+    amount = trade.qty * trade.price
+    if trade.side == "buy":
+        return cash - (amount + trade.fee), qty + trade.qty
+    return cash + (amount - trade.fee), qty - trade.qty
 
 
 def _deposit(funding: Funding, candles: Sequence[Candle], i: int) -> Decimal:
@@ -169,8 +200,14 @@ def rebalance_order(
             reason=reason,
         )
 
+    return _sell(day, price, min(qty, -diff / price), reason, config)
+
+
+def _sell(
+    day: datetime, price: Decimal, qty: Decimal, reason: str, config: BacktestConfig
+) -> Trade | None:
     exec_price = config.round_price(price * (1 - config.slippage_rate), False)
-    sell_qty = min(qty, -diff / price).quantize(config.qty_step, ROUND_DOWN)
+    sell_qty = qty.quantize(config.qty_step, ROUND_DOWN)
     if sell_qty <= 0 or sell_qty * exec_price < config.min_order:
         return None
     return Trade(

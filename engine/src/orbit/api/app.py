@@ -302,7 +302,7 @@ class WalkPickOut(BaseModel):
 
 class WalkOut(BaseModel):
     # 워크포워드 — 해마다 직전 3년으로 고른 값을 다음 1년 써 봄. 요약은 rows 의 wf-계열·wf-hold
-    family: str  # ma · mom · vb
+    family: str  # ma · mom · vb · tl
     picks: list[WalkPickOut]
 
 
@@ -311,7 +311,7 @@ class RuleChecksOut(BaseModel):
     code_version: str
     rows: list[
         RuleCheckOut
-    ]  # 규칙·기간별 + 워크포워드 요약 (strategy 가 wf-ma · wf-mom · wf-vb · wf-hold)
+    ]  # 규칙·기간별 + 워크포워드 요약 (strategy 가 wf-ma · wf-mom · wf-vb · wf-tl · wf-hold)
     walk: list[WalkOut] = []
 
 

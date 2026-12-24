@@ -14,6 +14,7 @@ from orbit.backtest.walk_forward import Pick, Walk, walk_forward
 from orbit.db.migrations import migrate
 from orbit.marketdata.candle import Candle
 from orbit.strategies.registry import build_strategy
+from orbit.strategies.trendline_breakout import bars_needed
 from orbit.units import from_units, round_to_units
 
 # 파라미터 민감도 — 좋은 값 하나만이 아니라 주변 값도 비슷해야 우연이 아님
@@ -21,6 +22,7 @@ MA_WINDOWS = (40, 60, 80, 100, 120, 140, 160, 200, 240)
 VB_KS = ("0.3", "0.4", "0.5", "0.6", "0.7")
 # 약 3·6·9·12개월 — 코인은 달력 일, 주식은 거래일
 MOM_LOOKBACKS = {"coin": (91, 182, 273, 365), "stock": (63, 126, 189, 252)}
+TL_PIVOTS = (3, 5, 8)
 PPM = 6
 
 Period = Literal["all", "first", "second"]
@@ -49,6 +51,8 @@ def specs_for(market: str) -> list[str]:
     # 주식 변동성 돌파는 장중 시가·호가 단위가 필요해 아직 제외 (신호와 같음)
     if coin:
         specs += [f"vb-{k}" for k in VB_KS]
+    if market.startswith("US-"):
+        specs += [f"tl-{n}" for n in TL_PIVOTS]
     return specs
 
 
@@ -62,6 +66,8 @@ def warmup_for(specs: Sequence[str]) -> int:
             need.append(int(arg))
         elif name == "mom":
             need.append(int(arg) + 1)
+        elif name == "tl":
+            need.append(bars_needed(int(arg)))
     return max(need)
 
 
@@ -76,7 +82,7 @@ def periods(candles: Sequence[Candle], warmup: int) -> tuple[Span, Span, Span]:
 @dataclass(frozen=True, slots=True)
 class Validation:
     rows: list[RuleCheck]  # 규칙·기간별 + 워크포워드 요약 (wf-계열, wf-hold)
-    picks: dict[str, list[Pick]]  # 계열(ma·mom·vb)마다 해마다 고른 값
+    picks: dict[str, list[Pick]]  # 계열(ma·mom·vb·tl)마다 해마다 고른 값
 
 
 def families(specs: Sequence[str]) -> dict[str, list[str]]:

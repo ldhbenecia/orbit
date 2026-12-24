@@ -14,17 +14,22 @@ from orbit.backtest.validate import (
 from tests.backtest.test_engine import candles
 
 
-def test_코인은_변동성_돌파까지_주식은_이동평균만() -> None:
+def test_변동성_돌파는_코인만_추세선_돌파는_미국_주식만() -> None:
     assert "vb-0.5" in specs_for("KRW-BTC") and "ma-120" in specs_for("KRW-BTC")
     assert not any(s.startswith("vb") for s in specs_for("US-QQQ"))
     assert specs_for("US-QQQ")[0] == "hold"
     assert "mom-365" in specs_for("KRW-BTC") and "mom-252" in specs_for("US-QQQ")
+    assert {"tl-3", "tl-5", "tl-8"} <= set(specs_for("US-QQQ"))
+    assert not any(s.startswith("tl") for m in ("KRW-BTC", "KRX-100000") for s in specs_for(m))
 
 
 def test_평가는_모든_규칙이_판단할_수_있는_날부터() -> None:
     # 이동평균 240 은 240봉, 모멘텀 365 는 365봉 전 종가가 필요 → 366
     assert warmup_for(["hold", "ma-240", "mom-365", "vb-0.5"]) == 366
     assert warmup_for(["hold", "ma-240", "mom-63"]) == 240
+    # 추세선 돌파: 고점 둘 확정 3 × 8 + 2 = 26봉, 폭이 작으면 거래량 평균 20봉 + 돌파 봉
+    assert warmup_for(["ma-5", "tl-8"]) == 26
+    assert warmup_for(["ma-5", "tl-3"]) == 21
 
 
 def test_평가는_가장_긴_이동평균을_계산할_수_있는_날부터_두_기간으로_나눔() -> None:
