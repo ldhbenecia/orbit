@@ -13,6 +13,7 @@ export const ruleName = (spec: string, group: MarketGroup) => {
   }
   if (name === "vb") return `변동성 돌파 규칙 (k ${arg})`;
   if (name === "mom") return `${months(Number(arg), group)}개월 모멘텀 규칙`;
+  if (name === "tl") return `추세선 돌파 규칙 (피벗 ${arg}일)`;
   return spec;
 };
 
