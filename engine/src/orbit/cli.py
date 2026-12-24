@@ -18,7 +18,8 @@ import uvicorn
 
 from orbit.api.app import create_app
 from orbit.backtest.compare import compare_lump_vs_dca, select_period
-from orbit.backtest.engine import DEFAULT_CONFIG, Funding, run_backtest
+from orbit.backtest.configs import config_for
+from orbit.backtest.engine import Funding, run_backtest
 from orbit.backtest.metrics import Metrics, compute_metrics
 from orbit.backtest.runs import RunSpec, save_run
 from orbit.backtest.validate import check_rules, save_checks, specs_for
@@ -41,6 +42,7 @@ from orbit.marketdata.instruments import (
     load_universe,
 )
 from orbit.marketdata.names import from_toss, save_names
+from orbit.marketdata.price_format import format_price
 from orbit.marketdata.store import CandleStore
 from orbit.marketdata.sync import sync_daily_candles, sync_stock_daily
 from orbit.marketdata.tiger_holdings import TIGER_BASE_URL, Holding, fetch_holdings
@@ -223,12 +225,15 @@ def _backtest(market: str, start: datetime, end: datetime, monthly: Decimal, db:
         f"{candles[-1].start:%Y-%m-%d}",
         f"{monthly:,.0f}",
     )
-    _print_table(results)
+    _print_table(market, results)
 
 
 def _compare_strategies(args: argparse.Namespace) -> None:
     specs = [s.strip() for s in args.strategies.split(",") if s.strip()]
     built = {spec: build_strategy(spec) for spec in specs}
+    config = config_for(args.market)
+    # 실행 기록 표는 금액이 원 단위 정수라 센트를 담지 못함
+    recorded = args.market.startswith("KRW-")
     store = CandleStore.open(args.db)
     candles = select_period(store.load(args.market), args.start, args.end)
     store.close()
@@ -242,8 +247,10 @@ def _compare_strategies(args: argparse.Namespace) -> None:
     results: dict[str, Metrics] = {}
     conn = sqlite3.connect(args.db)
     for spec, (strategy, params) in built.items():
-        result = run_backtest(candles, strategy, funding, DEFAULT_CONFIG)
+        result = run_backtest(candles, strategy, funding, config)
         results[spec] = compute_metrics(result)
+        if not recorded:
+            continue
         run_spec = RunSpec(
             market=args.market,
             strategy=spec,
@@ -251,30 +258,33 @@ def _compare_strategies(args: argparse.Namespace) -> None:
             start=candles[1].start,
             end=candles[-1].start,
             funding=funding,
-            config=DEFAULT_CONFIG,
+            config=config,
             code_version=version,
         )
         save_run(conn, run_spec, results[spec], result.trades, now)
     conn.close()
 
     log.info(
-        "%s %s ~ %s, 처음 %s원 + 매달 %s원 (수수료·슬리피지·호가 단위 반영, 코드 %s)\n",
+        "%s %s ~ %s, 처음 %s + 매달 %s (수수료·슬리피지·호가 단위 반영, 코드 %s)\n",
         args.market,
         f"{candles[1].start:%Y-%m-%d}",
         f"{candles[-1].start:%Y-%m-%d}",
-        f"{args.initial:,.0f}",
-        f"{args.monthly:,.0f}",
+        format_price(args.market, args.initial),
+        format_price(args.market, args.monthly),
         version,
     )
-    _print_table(results)
-    log.info("\n%d개 실행을 기록함", len(results))
+    _print_table(args.market, results)
+    if recorded:
+        log.info("\n%d개 실행을 기록함", len(results))
+    else:
+        log.info("\n실행 기록은 원화 종목만 — 이번 결과는 저장하지 않음")
 
 
-def _print_table(results: dict[str, Metrics]) -> None:
+def _print_table(market: str, results: dict[str, Metrics]) -> None:
     names = list(results)
     log.info("%-16s" + " %18s" * len(names), "", *names)
     for label, value in _ROWS:
-        log.info("%-16s" + " %18s" * len(names), label, *(value(results[n]) for n in names))
+        log.info("%-16s" + " %18s" * len(names), label, *(value(market, results[n]) for n in names))
     log.info("")
     for line in _GLOSSARY:
         log.info(line)
@@ -458,26 +468,25 @@ def _code_version() -> str:
     return out.stdout.strip()
 
 
-def _won(v: Decimal) -> str:
-    return f"{v:,.0f}원"
-
-
 def _pct(v: Decimal) -> str:
     return f"{v * 100:+.2f}%"
 
 
-_ROWS: list[tuple[str, Callable[[Metrics], str]]] = [
-    ("총 투입", lambda m: _won(m.invested)),
-    ("최종 평가액", lambda m: _won(m.final_equity)),
-    ("손익", lambda m: _won(m.profit)),
-    ("투입 대비 수익률", lambda m: _pct(m.return_on_invested)),
-    ("원금 대비 최악", lambda m: _pct(m.worst_vs_invested) if m.worst_vs_invested else "손실 없음"),
-    ("CAGR (기준가)", lambda m: _pct(m.cagr)),
-    ("MDD (기준가)", lambda m: _pct(m.mdd)),
-    ("최장 손실 기간", lambda m: f"{m.longest_underwater_days:,}일"),
-    ("거래 횟수", lambda m: f"{m.trades:,}회"),
-    ("수수료", lambda m: _won(m.fees)),
-    ("슬리피지 비용", lambda m: _won(m.slippage)),
+_ROWS: list[tuple[str, Callable[[str, Metrics], str]]] = [
+    ("총 투입", lambda market, m: format_price(market, m.invested)),
+    ("최종 평가액", lambda market, m: format_price(market, m.final_equity)),
+    ("손익", lambda market, m: format_price(market, m.profit)),
+    ("투입 대비 수익률", lambda market, m: _pct(m.return_on_invested)),
+    (
+        "원금 대비 최악",
+        lambda market, m: _pct(m.worst_vs_invested) if m.worst_vs_invested else "손실 없음",
+    ),
+    ("CAGR (기준가)", lambda market, m: _pct(m.cagr)),
+    ("MDD (기준가)", lambda market, m: _pct(m.mdd)),
+    ("최장 손실 기간", lambda market, m: f"{m.longest_underwater_days:,}일"),
+    ("거래 횟수", lambda market, m: f"{m.trades:,}회"),
+    ("수수료", lambda market, m: format_price(market, m.fees)),
+    ("슬리피지 비용", lambda market, m: format_price(market, m.slippage)),
 ]
 
 
